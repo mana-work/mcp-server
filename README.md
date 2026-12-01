@@ -166,7 +166,7 @@ My MANA API key is the one shown above. After adding it, restart and list my wor
 ### Task
 | Tool | Description |
 |------|-------------|
-| `list_tasks` | List all tasks in a project |
+| `list_tasks` | List tasks grouped by section (shows which card is in which section, with section IDs; optional `sectionId` filter) |
 | `get_task` | Get task details with comments, files, and todo list |
 | `create_task` | Create a new task |
 | `update_task` | Update task properties including **parentId (change section/swimlane)**, name, dates, priority, progress, status |

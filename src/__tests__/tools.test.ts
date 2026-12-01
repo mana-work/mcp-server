@@ -39,17 +39,26 @@ import { registerTaskTools } from "../tools/task.js";
 import { registerCommentTools } from "../tools/comment.js";
 import { registerDashboardTools } from "../tools/dashboard.js";
 import { registerSearchTools } from "../tools/search.js";
+import { registerMemberTools } from "../tools/members.js";
 import { registerAllTools } from "../tools/index.js";
 
 describe("registerAllTools", () => {
-  it("should register all 29 tools", () => {
+  it("registers every tool, by name", () => {
     const server = createMockServer();
     const client = createMockClient() as unknown as import("../client.js").ManaClient;
     registerAllTools(
       server as unknown as import("@modelcontextprotocol/sdk/server/mcp.js").McpServer,
       client
     );
-    expect(server.getNames()).toHaveLength(29);
+    // a new tool is added to this list on purpose, never by accident
+    expect([...server.getNames()].sort()).toEqual([
+      "add_assignee", "add_comment", "add_follower", "copy_card", "copy_task_list", "create_project",
+      "create_task", "create_task_link", "delete_task", "done_task", "get_overdue_tasks", "get_project",
+      "get_project_dashboard", "get_task", "get_workspace", "get_workspace_summary", "list_project_members",
+      "list_projects", "list_tasks", "list_workspace_members", "list_workspaces", "manawork_guide",
+      "move_card", "move_task_list", "remove_assignee", "search_tasks", "update_comment", "update_project_status",
+      "update_task",
+    ]);
   });
 });
 
@@ -286,6 +295,80 @@ describe("task tools", () => {
     expect(result.content[0].text).toContain("Task A");
     expect(result.content[0].text).toContain("[DONE]");
     expect(result.content[0].text).toContain("1/2 completed");
+    // ไม่มี parentId → การ์ดทั้งคู่ตกกลุ่ม unsorted
+    expect(result.content[0].text).toContain("(unsorted - no section) (2 cards)");
+  });
+
+  // [MCP-BOARD] list_tasks จัดกลุ่มการ์ดตาม section และแสดง section ID ใน header
+  it("list_tasks - should group cards by section and show section IDs", async () => {
+    client.post.mockResolvedValue({
+      success: true,
+      obj: {
+        data: [
+          { _id: "sec1", text: "Sprint Backlog", done: false, inTrashcan: false, parentId: "p1", progress: 0, assignee: [], comments: [] },
+          { _id: "sec2", text: "Dev Done", done: false, inTrashcan: false, parentId: "p1", progress: 0, assignee: [], comments: [] },
+          { _id: "t1", text: "Card A", done: false, inTrashcan: false, parentId: "sec1", progress: 0.5, assignee: ["u1"], comments: [] },
+          { _id: "t2", text: "Card B", done: true, inTrashcan: false, parentId: "sec1", progress: 1, assignee: [], comments: [] },
+          { _id: "t3", text: "Card C", done: true, inTrashcan: false, parentId: "sec2", progress: 1, assignee: [], comments: [] },
+          // subtask ใต้ Card A - ต้องตกกลุ่มเดียวกับ section ของ Card A
+          { _id: "t9", text: "Subtask X", done: false, inTrashcan: false, parentId: "t1", progress: 0, assignee: [], comments: [] },
+        ],
+        tasksDone: [],
+      },
+    });
+
+    const handler = server.getHandler("list_tasks");
+    const result = await handler({ projectId: "p1" });
+    const text = result.content[0].text;
+    // header ของแต่ละ section แสดงชื่อ + ID
+    expect(text).toContain("## Sprint Backlog (3 cards, 1 done) - section ID: sec1");
+    expect(text).toContain("## Dev Done (1 cards, 1 done) - section ID: sec2");
+    // การ์ดอยู่ใต้ section ของตัวเอง (รวม subtask ที่ไต่ขึ้นไปหา sec1)
+    expect(text).toContain("**Card A**");
+    expect(text).toContain("**Subtask X**");
+    // นับเฉพาะการ์ด (ไม่รวม section เป็น container): 4 การ์ด 2 done
+    expect(text).toContain("# Tasks (2/4 completed) - grouped by section");
+  });
+
+  it("list_tasks - should filter by sectionId", async () => {
+    client.post.mockResolvedValue({
+      success: true,
+      obj: {
+        data: [
+          { _id: "sec1", text: "Sprint Backlog", done: false, inTrashcan: false, parentId: "p1", progress: 0, assignee: [], comments: [] },
+          { _id: "sec2", text: "Dev Done", done: false, inTrashcan: false, parentId: "p1", progress: 0, assignee: [], comments: [] },
+          { _id: "t1", text: "Card A", done: false, inTrashcan: false, parentId: "sec1", progress: 0, assignee: [], comments: [] },
+          { _id: "t3", text: "Card C", done: true, inTrashcan: false, parentId: "sec2", progress: 1, assignee: [], comments: [] },
+        ],
+        tasksDone: [],
+      },
+    });
+
+    const handler = server.getHandler("list_tasks");
+    const result = await handler({ projectId: "p1", sectionId: "sec2" });
+    const text = result.content[0].text;
+    expect(text).toContain("## Dev Done");
+    expect(text).toContain("**Card C**");
+    expect(text).not.toContain("**Card A**");
+    expect(text).not.toContain("## Sprint Backlog");
+  });
+
+  it("list_tasks - should list available sections when sectionId not found", async () => {
+    client.post.mockResolvedValue({
+      success: true,
+      obj: {
+        data: [
+          { _id: "sec1", text: "Sprint Backlog", done: false, inTrashcan: false, parentId: "p1", progress: 0, assignee: [], comments: [] },
+          { _id: "t1", text: "Card A", done: false, inTrashcan: false, parentId: "sec1", progress: 0, assignee: [], comments: [] },
+        ],
+        tasksDone: [],
+      },
+    });
+
+    const handler = server.getHandler("list_tasks");
+    const result = await handler({ projectId: "p1", sectionId: "nope" });
+    expect(result.content[0].text).toContain("Section nope not found");
+    expect(result.content[0].text).toContain("Sprint Backlog (ID: sec1)");
   });
 
   it("list_tasks - should handle no tasks", async () => {
@@ -300,7 +383,7 @@ describe("task tools", () => {
     client.get.mockResolvedValue({
       success: true,
       obj: {
-        _id: "t1", projectId: "p1", text: "My Task", done: false, progress: 0.3, duration: 10,
+        _id: "t1", projectId: "p1", parentId: "sec1", text: "My Task", done: false, progress: 0.3, duration: 10,
         start_date: "2024-01-01", end_date: "2024-01-10", description: "Desc",
         assignee: ["u1", "u2"], follower: ["u3"], priority: "High", impact: "Medium",
         doneBy: "", doneDate: "", income: 1000, expenses: 500,
@@ -319,6 +402,7 @@ describe("task tools", () => {
     const handler = server.getHandler("get_task");
     const result = await handler({ taskId: "t1" });
     expect(result.content[0].text).toContain("My Task");
+    expect(result.content[0].text).toContain("**Section/Parent ID:** sec1");
     expect(result.content[0].text).toContain("[x] Sub task 1");
     expect(result.content[0].text).toContain("Hello");
     expect(result.content[0].text).toContain("file.pdf");
@@ -499,6 +583,33 @@ describe("dashboard tools", () => {
     expect(result.content[0].text).toContain("totalTasks");
   });
 
+  // The backend only answers when the body carries `period` (0 = all time, n = the last n days);
+  // without it every workspace is an "invalid data" - seen on a real deployment.
+  it("get_workspace_summary - sends the period the backend requires (all time by default)", async () => {
+    client.post.mockResolvedValue({ success: true, obj: { totalTasks: 100, completed: 50 } });
+
+    const handler = server.getHandler("get_workspace_summary");
+    await handler({ workspaceId: "w1" });
+    expect(client.post).toHaveBeenCalledWith("/dashboard/workspace", { workspaceId: "w1", period: 0 });
+  });
+
+  it("get_workspace_summary - passes a period given by the caller on", async () => {
+    client.post.mockResolvedValue({ success: true, obj: { totalTasks: 3, completed: 1 } });
+
+    const handler = server.getHandler("get_workspace_summary");
+    await handler({ workspaceId: "w1", period: 7 });
+    expect(client.post).toHaveBeenCalledWith("/dashboard/workspace", { workspaceId: "w1", period: 7 });
+  });
+
+  it("get_workspace_summary - says so instead of printing an error text as if it were data", async () => {
+    client.post.mockResolvedValue({ success: false, data: "invalid data" });
+
+    const handler = server.getHandler("get_workspace_summary");
+    const result = await handler({ workspaceId: "w1" });
+    expect(result.content[0].text).toContain("Failed");
+    expect(result.content[0].text).not.toContain("```json");
+  });
+
   it("get_workspace_summary - should handle no data", async () => {
     client.post.mockResolvedValue({ success: true, obj: null });
 
@@ -575,6 +686,127 @@ describe("dashboard tools", () => {
     const handler = server.getHandler("get_overdue_tasks");
     const result = await handler({ projectId: "p1" });
     expect(result.content[0].text).toContain("No overdue tasks");
+  });
+});
+
+describe("member tools", () => {
+  let server: ReturnType<typeof createMockServer>;
+  let client: MockClient;
+
+  beforeEach(() => {
+    server = createMockServer();
+    client = createMockClient();
+    registerMemberTools(
+      server as unknown as import("@modelcontextprotocol/sdk/server/mcp.js").McpServer,
+      client as unknown as import("../client.js").ManaClient
+    );
+  });
+
+  // GET /get/user/in/workspace/:id answers with the members GROUPED BY ROLE - { admins, members, guest } -
+  // and each entry carries `_id`, `name` (first and last name together) and `email`. The role is the group;
+  // there is no `isAdmin` / `isGuest` on the entries. (backend/db/workspace/getUserInWorkspace.db.js)
+  it("list_workspace_members - lists admins, members and guests from the grouped response", async () => {
+    client.get.mockResolvedValue({
+      success: true,
+      data: "get user in workspace",
+      obj: {
+        admins: [{ _id: "u1", name: "Ada Admin", email: "ada@example.com" }],
+        members: [{ _id: "u2", name: "Bob Member", email: "bob@example.com" }],
+        guest: [{ _id: "u3", name: "Gus Guest", email: "gus@example.com" }],
+      },
+    });
+
+    const handler = server.getHandler("list_workspace_members");
+    const result = await handler({ workspaceId: "w1" });
+    const text = result.content[0].text;
+    expect(text).toContain("Workspace members (3)");
+    expect(text).toContain("Ada Admin (admin)");
+    expect(text).toContain("ada@example.com");
+    expect(text).toContain("[ID: u1]");
+    expect(text).toContain("Bob Member (member)");
+    expect(text).toContain("bob@example.com");
+    expect(text).toContain("[ID: u2]");
+    expect(text).toContain("Gus Guest (guest)");
+    expect(text).toContain("gus@example.com");
+    expect(text).toContain("[ID: u3]");
+  });
+
+  it("list_workspace_members - says so when the workspace has no members at all", async () => {
+    client.get.mockResolvedValue({
+      success: true,
+      data: "get user in workspace",
+      obj: { admins: [], members: [], guest: [] },
+    });
+
+    const handler = server.getHandler("list_workspace_members");
+    const result = await handler({ workspaceId: "w1" });
+    expect(result.content[0].text).toBe("No members.");
+  });
+
+  it("list_workspace_members - reports a refused request", async () => {
+    client.get.mockResolvedValue({ success: false, data: "not to acess", obj: null });
+
+    const handler = server.getHandler("list_workspace_members");
+    const result = await handler({ workspaceId: "w1" });
+    expect(result.content[0].text).toBe("Failed: not to acess");
+  });
+
+  // GET /get/user/in/project/:id groups them the same way; a project has no guests.
+  // (backend/db/projects/getUserInProject.db.js)
+  it("list_project_members - lists admins and members from the grouped response", async () => {
+    client.get.mockResolvedValue({
+      success: true,
+      data: "get user in project success",
+      obj: {
+        admins: [{ _id: "u1", name: "Ada Admin", email: "ada@example.com" }],
+        members: [
+          { _id: "u2", name: "Bob Member", email: "bob@example.com" },
+          { _id: "u3", name: "Gus Guest", email: "" },
+        ],
+      },
+    });
+
+    const handler = server.getHandler("list_project_members");
+    const result = await handler({ projectId: "p1" });
+    const text = result.content[0].text;
+    expect(text).toContain("Project members (3)");
+    expect(text).toContain("Ada Admin (admin)");
+    expect(text).toContain("Bob Member (member)");
+    expect(text).toContain("Gus Guest (member)");
+    expect(text).toContain("[ID: u3]");
+  });
+
+  it("list_project_members - says so when the project has no members", async () => {
+    client.get.mockResolvedValue({ success: true, obj: { admins: [], members: [] } });
+
+    const handler = server.getHandler("list_project_members");
+    const result = await handler({ projectId: "p1" });
+    expect(result.content[0].text).toBe("No members.");
+  });
+
+  it("list_project_members - reports a refused request", async () => {
+    client.get.mockResolvedValue({ success: false, data: "not to acess", obj: null });
+
+    const handler = server.getHandler("list_project_members");
+    const result = await handler({ projectId: "p1" });
+    expect(result.content[0].text).toBe("Failed: not to acess");
+  });
+
+  it("both tools still read a plain list whose entries carry the role (an older backend)", async () => {
+    const plain = [
+      { _id: "u1", name: "Ada", surname: "Admin", email: "ada@example.com", isAdmin: true },
+      { _id: "u3", name: "Gus", surname: "Guest", email: "gus@example.com", isGuest: true },
+    ];
+    client.get.mockResolvedValue({ success: true, obj: plain });
+
+    const workspace = await server.getHandler("list_workspace_members")({ workspaceId: "w1" });
+    expect(workspace.content[0].text).toContain("Workspace members (2)");
+    expect(workspace.content[0].text).toContain("Ada Admin (admin)");
+    expect(workspace.content[0].text).toContain("Gus Guest (guest)");
+
+    client.get.mockResolvedValue({ success: true, obj: [{ _id: "u1", name: "Ada", surname: "Admin", role: "admin" }] });
+    const project = await server.getHandler("list_project_members")({ projectId: "p1" });
+    expect(project.content[0].text).toContain("Ada Admin (admin)");
   });
 });
 

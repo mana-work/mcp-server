@@ -4,13 +4,12 @@ import type { ManaClient } from "../client.js";
 import type { GanttTask } from "../types.js";
 
 function formatTask(t: GanttTask): string {
+  // [MCP-BOARD] compact 1-line format - เดิม 4 บรรทัด/การ์ด + description 200 ตัวอักษร
+  // ทำให้ output ยาวเกินและโดน client ตัดกลางทาง (agent เจอตัดที่การ์ดที่ 5 จาก 8)
+  // รายละเอียดเต็มให้ใช้ get_task ต่อรายการ
   const status = t.done ? "[DONE]" : t.inTrashcan ? "[DELETED]" : "[ACTIVE]";
   const overdue = !t.done && t.end_date && new Date(t.end_date) < new Date() ? " [OVERDUE]" : "";
-  return `- **${t.text}** ${status}${overdue}
-  ID: ${t._id} | Priority: ${t.priority || "-"} | Progress: ${Math.round((t.progress || 0) * 100)}%
-  Start: ${t.start_date || "-"} | End: ${t.end_date || "-"} | Duration: ${t.duration || 0}d
-  Assignees: ${(t.assignee || []).length} | Followers: ${(t.follower || []).length} | Comments: ${(t.comments || []).length}
-  ${t.description ? `  Description: ${t.description.substring(0, 200)}${t.description.length > 200 ? "..." : ""}` : ""}`;
+  return `- **${t.text}** ${status}${overdue} | ID: ${t._id} | P:${t.priority || "-"} | ${Math.round((t.progress || 0) * 100)}% | End: ${t.end_date || "-"} | Asg: ${(t.assignee || []).length} | Cmt: ${(t.comments || []).length}`;
 }
 
 // [FIX: TC-C04/TC-C08] backend /gantt/:id คืน assignee/follower เป็น array ของ object
@@ -32,12 +31,18 @@ function formatPeople(people: unknown): string {
 export function registerTaskTools(server: McpServer, client: ManaClient) {
   server.tool(
     "list_tasks",
-    "List all tasks in a project with their status, dates, and assignees",
-    { projectId: z.string().describe("Project ID") },
-    async ({ projectId }) => {
+    "List all tasks in a project, grouped by section (task list / swimlane). Each section header shows its section ID, and every card sits under its own section - so you can see board membership at a glance. Optional sectionId param filters to a single section. Use get_task for full details of one card.",
+    {
+      projectId: z.string().describe("Project ID"),
+      sectionId: z
+        .string()
+        .optional()
+        .describe("Only show cards in this section (section IDs appear in list_tasks section headers)"),
+    },
+    async ({ projectId, sectionId }) => {
       // [FIX: BUG-01T] เพิ่ม field `mode` ใน request body ของ MCP ให้ backend สามารถเลือกเงื่อนไขการดึงข้อมูล task ได้
       // [FIX: BUG-01T] branch "cards" คืน res.obj = { data: [active], tasksDone: [done],
-      // collections, project } (verified ใน getData3.db.js) — ต้องอ่าน res.obj.data +
+      // collections, project } (verified ใน getData3.db.js) - ต้องอ่าน res.obj.data +
       // res.obj.tasksDone โดยตรง ไม่ใช่ res.data?.data (res.data เป็น string "Get tasks...") - 2026-07-24
       const res = await client.post<{ data: GanttTask[]; tasksDone: GanttTask[] }>("/data", {
         projectId,
@@ -45,17 +50,82 @@ export function registerTaskTools(server: McpServer, client: ManaClient) {
       });
       const obj = (res.obj || {}) as { data?: GanttTask[]; tasksDone?: GanttTask[] };
       const tasks = [...(obj.data || []), ...(obj.tasksDone || [])];
-      const list = Array.isArray(tasks)
-        ? tasks.map((t: GanttTask) => formatTask(t)).join("\n\n")
-        : "No tasks found";
-      const total = Array.isArray(tasks) ? tasks.length : 0;
-      const done = Array.isArray(tasks) ? tasks.filter((t: GanttTask) => t.done).length : 0;
+      if (!Array.isArray(tasks) || tasks.length === 0) {
+        return { content: [{ type: "text", text: "# Tasks (0/0 completed)\n\nNo tasks found" }] };
+      }
+
+      // [MCP-BOARD] จัดกลุ่มตาม section - backend ส่ง parentId กลับมาใน mode "cards" แล้ว
+      // (getData3.db.js projection มี parentId: 1) แต่เดิม formatTask ทิ้ง field นี้ทั้งหมด
+      // ทำให้ AI agent มองไม่เห็นว่าการ์ดใบไหนอยู่ section ไหน ต้องไปเดาจาก parentId
+      // หรืออ่านโน้ตเก่าจาก session ก่อนหน้า
+      // โมเดลข้อมูล: section (task list/swimlane) = task ที่ parentId == projectId,
+      // card = task ที่ parentId == section._id, subtask = task ที่ parentId == card._id
+      const pid = String(projectId);
+      const idOf = (t: GanttTask) => String(t._id);
+      const parentOf = new Map<string, string>(); // taskId -> parentId
+      const byId = new Map<string, GanttTask>();
+      for (const t of tasks) {
+        byId.set(idOf(t), t);
+        if (t.parentId) parentOf.set(idOf(t), String(t.parentId));
+      }
+      const isSection = (t: GanttTask) => String(t.parentId || "") === pid;
+      const sections = tasks.filter(isSection);
+      // cards = ทุก task ที่ไม่ใช่ section (นับ done/total เฉพาะการ์ด - section เป็น container)
+      const cards = tasks.filter((t) => !isSection(t));
+      const total = cards.length;
+      const done = cards.filter((t: GanttTask) => t.done).length;
+      // ไต่ parent chain ขึ้นไปหา section รากของการ์ด (รองรับ subtask หลายชั้น)
+      const rootSectionOf = (t: GanttTask): GanttTask | undefined => {
+        let cur: string | undefined = parentOf.get(idOf(t));
+        const seen = new Set<string>();
+        while (cur && !seen.has(cur)) {
+          seen.add(cur);
+          if (cur === pid) return undefined; // parent คือ project แปลว่าตัวเองเป็น section
+          const parent = byId.get(cur);
+          if (!parent) return undefined;
+          if (isSection(parent)) return parent;
+          cur = parentOf.get(cur);
+        }
+        return undefined;
+      };
+      const groups = new Map<string, GanttTask[]>();
+      for (const card of cards) {
+        const root = rootSectionOf(card);
+        const key = root ? idOf(root) : "__unsorted__";
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key)!.push(card);
+      }
+
+      const renderSection = (s: GanttTask | undefined): string => {
+        const list = groups.get(s ? idOf(s) : "__unsorted__") || [];
+        const secDone = list.filter((t) => t.done).length;
+        const header = s
+          ? `## ${s.text} (${list.length} cards, ${secDone} done) - section ID: ${s._id}`
+          : `## (unsorted - no section) (${list.length} cards)`;
+        const lines = list.map((t) => formatTask(t));
+        return `${header}\n${lines.join("\n") || "(no cards)"}`;
+      };
+
+      let body: string;
+      if (sectionId) {
+        const sec = sections.find((s) => idOf(s) === String(sectionId));
+        body = sec
+          ? renderSection(sec)
+          : sections.length
+            ? `Section ${sectionId} not found. Sections in this project:\n${sections
+                .map((s) => `- ${s.text} (ID: ${s._id})`)
+                .join("\n")}`
+            : `Section ${sectionId} not found and this project has no sections.`;
+      } else {
+        const parts = sections.map((s) => renderSection(s));
+        const unsorted = groups.get("__unsorted__");
+        if (unsorted && unsorted.length) parts.push(renderSection(undefined));
+        body = parts.join("\n\n");
+      }
+
       return {
         content: [
-          {
-            type: "text",
-            text: `# Tasks (${done}/${total} completed)\n\n${list}`,
-          },
+          { type: "text", text: `# Tasks (${done}/${total} completed) - grouped by section\n\n${body}` },
         ],
       };
     }
@@ -113,6 +183,7 @@ export function registerTaskTools(server: McpServer, client: ManaClient) {
       const text = `# ${t.text}
 
 **ID:** ${t._id}
+**Section/Parent ID:** ${t.parentId || "-"} (use list_tasks to see which section this is and its name)
 **Status:** ${t.done ? "Done" : "Active"}${!t.done && t.end_date && new Date(t.end_date) < new Date() ? " (OVERDUE)" : ""}
 **Priority:** ${t.priority || "-"}
 **Impact:** ${t.impact || "-"}

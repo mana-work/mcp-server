@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.2.6
+
+### Board visibility for AI agents
+
+- `list_tasks` now groups cards by section (task list / swimlane). Every
+  section header shows its ID and card/done counts, and each card sits
+  under its own section - agents no longer have to guess board membership
+  from raw `parentId` or old session notes. Optional `sectionId` param
+  filters to one section.
+- `list_tasks` uses a compact one-line-per-card format. The old 4-line
+  format was cut off by clients mid-listing (an agent lost card 6 of 8).
+  Full details still come from `get_task`.
+- `get_task` now shows the card's `Section/Parent ID`.
+- The guide's section model was corrected: a section is a top-level task
+  whose `parentId` equals the projectId (not "a parent task with no
+  parentId"), and it now points at the grouped `list_tasks` output.
+
+## 1.2.5
+
+### Fixed
+
+- `list_project_members` and `list_workspace_members` failed on every call with
+  `members.map is not a function`: they read the backend's answer as a plain
+  list, while the backend groups the members by role (`admins`, `members`,
+  `guest`) and gives each entry `_id`, `name` and `email`. Both tools list the
+  members with their role now. A plain list that carries the role on each entry
+  is still read.
+- `get_workspace_summary` answered `"invalid data"` for every workspace: the
+  backend requires `period` in the request (0 = all time). The tool sends it,
+  accepts an optional `period` in days, and reports a failed request as such
+  instead of printing the error text as if it were the dashboard.
+
 ## 1.2.4
 
 ### Added

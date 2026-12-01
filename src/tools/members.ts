@@ -1,4 +1,4 @@
-// members.ts — tools สำหรับ: guide, ดูรายชื่อคน, ย้าย/copy การ์ดและ task list
+// members.ts - tools สำหรับ: guide, ดูรายชื่อคน, ย้าย/copy การ์ดและ task list
 // (แก้ปัญหา AI agent ไม่รู้วิธีใช้ + งงกับ tools ที่แยกเยอะ)
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -7,7 +7,7 @@ import { z } from "zod";
 
 const GUIDE_TEXT = `# Manawork MCP Guide
 
-## ⚠️ Before saying "I can't do that" — check this guide!
+## ⚠️ Before saying "I can't do that" - check this guide!
 
 ## How ManaWork works
 - **Workspace** → contains **Projects**
@@ -22,7 +22,14 @@ const GUIDE_TEXT = `# Manawork MCP Guide
 \`\`\`
 move_card(taskId="abc", toSectionId="6a7132...")  // Dev Done section ID
 \`\`\`
-Use \`list_tasks\` to find section IDs (they appear as parent tasks with no parentId)
+\`list_tasks\` groups all cards under section headers that show each section's ID.
+
+### "การ์ดใบไหนอยู่ใน section ไหน" / "Which cards are in which section?"
+\`list_tasks\` already answers this - output is grouped by section, every card sits under
+its own section header, and each header shows the section ID. To see only one section:
+\`\`\`
+list_tasks(projectId="p1", sectionId="6a7132...")
+\`\`\`
 
 ### "ย้ายการ์ดไป project อื่น" / "Move card to another project"
 \`move_card\` with taskId + destination projectId:
@@ -84,7 +91,7 @@ All cards under it will be moved/copied too.
 | Get task detail | get_task |
 
 ### Tips
-- Section IDs = parent tasks with no parentId → use \`list_tasks\` to find them
+- A section (task list) is a top-level task whose parentId equals the projectId; a card's parentId is its section's ID. \`list_tasks\` shows all of this grouped - you rarely need raw parentId.
 - To add "[Dev]" prefix: include \`name\` param in move_card or update_task
 - Dates: YYYY-MM-DD | Priority: 1=Low 2=Medium 3=High
 `;
@@ -99,6 +106,48 @@ export function registerMemberTools(server: McpServer, client: ManaClient) {
   );
 
   // ── list_project_members ──
+  type Member = { _id?: string; name: string; email: string; role: "admin" | "member" | "guest" };
+
+  // GET /get/user/in/project/:id and GET /get/user/in/workspace/:id answer with the members GROUPED BY
+  // ROLE - { admins: [...], members: [...], guest: [...] } (a project has no guests) - and each entry
+  // carries `_id`, `name` (first and last name together) and `email`. The role is the group: the entries
+  // have no `isAdmin` / `isGuest`. Before this the tools read the answer as a plain list and failed with
+  // "members.map is not a function" on every call. A plain list that carries the role on each entry is
+  // still read, for a backend that answers that way.
+  function toMembers(obj: unknown): Member[] {
+    if (Array.isArray(obj)) {
+      return obj.map((entry) => {
+        const m = (entry || {}) as Record<string, unknown>;
+        return {
+          _id: typeof m._id === "string" ? m._id : undefined,
+          name: [m.name, m.surname].filter(Boolean).join(" ") || "Unknown",
+          email: typeof m.email === "string" ? m.email : "",
+          role: m.role === "admin" || m.isAdmin ? "admin" : m.isGuest ? "guest" : "member",
+        };
+      });
+    }
+    const groups = obj && typeof obj === "object" ? (obj as Record<string, unknown>) : {};
+    const ofRole = (role: Member["role"], key: string): Member[] => {
+      const list = Array.isArray(groups[key]) ? (groups[key] as unknown[]) : [];
+      return list.map((entry) => {
+        const m = (entry || {}) as Record<string, unknown>;
+        return {
+          _id: typeof m._id === "string" ? m._id : undefined,
+          name: typeof m.name === "string" && m.name ? m.name : "Unknown",
+          email: typeof m.email === "string" ? m.email : "",
+          role,
+        };
+      });
+    };
+    return [...ofRole("admin", "admins"), ...ofRole("member", "members"), ...ofRole("guest", "guest")];
+  }
+
+  function formatMembers(heading: string, members: Member[]): string {
+    if (members.length === 0) return "No members.";
+    const lines = members.map((m) => `• ${m.name} (${m.role}) - ${m.email} [ID: ${m._id}]`);
+    return `${heading} (${members.length}):\n${lines.join("\n")}`;
+  }
+
   server.tool(
     "list_project_members",
     "List all members of a project (names, emails, roles, user IDs). Use before assigning tasks.",
@@ -108,15 +157,7 @@ export function registerMemberTools(server: McpServer, client: ManaClient) {
       if (!result.success) {
         return { content: [{ type: "text", text: `Failed: ${result.data}` }] };
       }
-      const members = (result.obj as any[]) || [];
-      if (members.length === 0) {
-        return { content: [{ type: "text", text: "No members." }] };
-      }
-      const lines = members.map((m: any) => {
-        const role = m.role === "admin" || m.isAdmin ? "admin" : "member";
-        return `• ${m.name || "Unknown"} ${m.surname || ""} (${role}) — ${m.email || ""} [ID: ${m._id}]`;
-      });
-      return { content: [{ type: "text", text: `Project members (${members.length}):\n${lines.join("\n")}` }] };
+      return { content: [{ type: "text", text: formatMembers("Project members", toMembers(result.obj)) }] };
     }
   );
 
@@ -130,33 +171,25 @@ export function registerMemberTools(server: McpServer, client: ManaClient) {
       if (!result.success) {
         return { content: [{ type: "text", text: `Failed: ${result.data}` }] };
       }
-      const members = (result.obj as any[]) || [];
-      if (members.length === 0) {
-        return { content: [{ type: "text", text: "No members." }] };
-      }
-      const lines = members.map((m: any) => {
-        const role = m.isAdmin ? "admin" : m.isGuest ? "guest" : "member";
-        return `• ${m.name || "Unknown"} ${m.surname || ""} (${role}) — ${m.email || ""} [ID: ${m._id}]`;
-      });
-      return { content: [{ type: "text", text: `Workspace members (${members.length}):\n${lines.join("\n")}` }] };
+      return { content: [{ type: "text", text: formatMembers("Workspace members", toMembers(result.obj)) }] };
     }
   );
 
-  // ── move_card — universal: ย้าย card ไป section อื่น / project อื่น / ทั้งคู่ ──
+  // ── move_card - universal: ย้าย card ไป section อื่น / project อื่น / ทั้งคู่ ──
   server.tool(
     "move_card",
     "Move a card/task. Can: (a) move to different section in same project (toSectionId), (b) move to another project (toProjectId), (c) both. Use for 'ย้ายการ์ด', 'ย้าย section', 'move card', 'move to Dev Done', etc.",
     {
       taskId: z.string().describe("ID of the card/task to move"),
-      toSectionId: z.string().optional().describe("Destination section (task list) ID — use list_tasks to find section IDs"),
-      toProjectId: z.string().optional().describe("Destination project ID — for cross-project moves"),
+      toSectionId: z.string().optional().describe("Destination section (task list) ID - use list_tasks to find section IDs"),
+      toProjectId: z.string().optional().describe("Destination project ID - for cross-project moves"),
       newName: z.string().optional().describe("Rename the card (e.g., add [Dev] prefix)"),
     },
     async ({ taskId, toSectionId, toProjectId, newName }) => {
       // Case A: same project, different section → PUT /move/card/:taskId
       if (toSectionId && !toProjectId) {
         const body: Record<string, unknown> = { activityId: toSectionId };
-        // projectId จำเป็น — ต้องรู้ project ปัจจุบัน จะใช้จาก task detail
+        // projectId จำเป็น - ต้องรู้ project ปัจจุบัน จะใช้จาก task detail
         const task = await client.get(`/get/task/${taskId}`);
         const projectId = (task as any)?.obj?.projectId || (task as any)?.projectId;
         if (projectId) {
@@ -223,7 +256,7 @@ export function registerMemberTools(server: McpServer, client: ManaClient) {
     }
   );
 
-  // ── move_task_list — ย้ายทั้ง section ไป project อื่น ──
+  // ── move_task_list - ย้ายทั้ง section ไป project อื่น ──
   server.tool(
     "move_task_list",
     "Move an entire task list (section) with all its cards to a different project.",

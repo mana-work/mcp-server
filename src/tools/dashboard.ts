@@ -8,9 +8,22 @@ export function registerDashboardTools(server: McpServer, client: ManaClient) {
   server.tool(
     "get_workspace_summary",
     "Get a summary of workspace analytics including task progress, project status, and member activity",
-    { workspaceId: z.string().describe("Workspace ID") },
-    async ({ workspaceId }) => {
-      const res = await client.post("/dashboard/workspace", { workspaceId });
+    {
+      workspaceId: z.string().describe("Workspace ID"),
+      period: z.number().int().min(0).optional().describe("Time window in days (0, or omitted: all time)"),
+    },
+    async ({ workspaceId, period }) => {
+      // The backend only answers when the body carries `period` (0 = all time, n = the last n days);
+      // without it every workspace is an "invalid data" - which used to be printed here as if it were
+      // the dashboard.
+      const res = await client.post("/dashboard/workspace", { workspaceId, period: period ?? 0 });
+      if (!res.success) {
+        return {
+          content: [
+            { type: "text", text: `Failed to get the workspace summary: ${res.data || res.message || "backend rejected the request"}` },
+          ],
+        };
+      }
       const data = res.obj || res.data;
       if (!data) return { content: [{ type: "text", text: "No dashboard data available" }] };
       return { content: [{ type: "text", text: `# Workspace Dashboard\n\n\`\`\`json\n${JSON.stringify(data, null, 2)}\n\`\`\`` }] };
