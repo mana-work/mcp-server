@@ -189,11 +189,16 @@ export function registerMemberTools(server: McpServer, client: ManaClient) {
       // Case A: same project, different section → PUT /move/card/:taskId
       if (toSectionId && !toProjectId) {
         const body: Record<string, unknown> = { activityId: toSectionId };
-        // projectId จำเป็น - ต้องรู้ project ปัจจุบัน จะใช้จาก task detail
-        const task = await client.get(`/get/task/${taskId}`);
-        const projectId = (task as any)?.obj?.projectId || (task as any)?.projectId;
-        if (projectId) {
-          body.projectId = typeof projectId === "string" ? projectId : String(projectId);
+        // projectId จำเป็น - ต้องรู้ project ปัจจุบัน จากข้อมูลของ task
+        // [FIX: v1.2.7] อ่านด้วย GET /gantt/:id (route เดียวกับ get_task) — เดิมใช้ /get/task/:id ซึ่ง backend ไม่เคยมี
+        // พอ client เริ่มปฏิเสธคำตอบที่ไม่ใช่ JSON (404 เป็น HTML) move_card จึงล้มทุกครั้ง; ถ้าอ่าน task ไม่ได้ให้ไปต่อ
+        // แล้ว fallback ด้านล่างย้ายด้วย parentId
+        try {
+          const task = await client.get(`/gantt/${taskId}`);
+          const pid = (task as any)?.obj?.projectId ?? (task as any)?.projectId;
+          if (pid) body.projectId = typeof pid === "string" ? pid : String(pid);
+        } catch {
+          // อ่าน task ไม่ได้ — ยังพยายามย้ายด้วย fallback
         }
         if (newName) body.text = newName;
         const result = await client.put(`/move/card/${taskId}`, body);

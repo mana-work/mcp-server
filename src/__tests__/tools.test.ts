@@ -702,6 +702,29 @@ describe("member tools", () => {
     );
   });
 
+  // move_card (same project) needs the task's current project for PUT /move/card/:id. It used to read the
+  // task with GET /get/task/:id, a route the backend has never had: since the client rejects non-JSON answers
+  // (an HTML 404) every move failed. The task is now read with GET /gantt/:id — the route get_task uses.
+  it("move_card - same project: reads the task from GET /gantt/:id and moves it with PUT /move/card/:id", async () => {
+    client.get.mockResolvedValue({ success: true, obj: { _id: "t1", projectId: "p1" } });
+    client.put.mockResolvedValue({ success: true });
+    const result = await server.getHandler("move_card")({ taskId: "t1", toSectionId: "sec2" });
+    expect(client.get).toHaveBeenCalledWith("/gantt/t1");
+    expect(client.put).toHaveBeenCalledWith("/move/card/t1", { activityId: "sec2", projectId: "p1" });
+    expect(result.content[0].text).toContain("moved");
+  });
+
+  it("move_card - when the task cannot be read, falls back to the parentId update instead of failing", async () => {
+    client.get.mockRejectedValue(new Error("Mana API GET /gantt/t1 returned non-JSON response: HTTP 404 Not Found"));
+    client.put.mockImplementation(async (path: string) =>
+      path === "/move/card/t1" ? { success: false, data: "internal server error" } : { success: true }
+    );
+    const result = await server.getHandler("move_card")({ taskId: "t1", toSectionId: "sec2" });
+    expect(client.put).toHaveBeenCalledWith("/move/card/t1", { activityId: "sec2" });
+    expect(client.put).toHaveBeenCalledWith("/data/task/t1", { parentId: "sec2" });
+    expect(result.content[0].text).toContain("moved");
+  });
+
   // GET /get/user/in/workspace/:id answers with the members GROUPED BY ROLE - { admins, members, guest } -
   // and each entry carries `_id`, `name` (first and last name together) and `email`. The role is the group;
   // there is no `isAdmin` / `isGuest` on the entries. (backend/db/workspace/getUserInWorkspace.db.js)

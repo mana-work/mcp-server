@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.7
+
+### Fixed
+
+- `move_card` within the same project failed every time: it read the task with
+  `GET /get/task/:id`, a route the backend has never had, and since the client
+  rejects non-JSON answers (an HTML 404) the tool aborted before moving anything.
+  It now reads the task with `GET /gantt/:id` (the route `get_task` uses) to learn
+  the card's project, and if that read fails it still moves the card through the
+  `parentId` update instead of failing.
+
 ## 1.2.6
 
 ### Board visibility for AI agents
