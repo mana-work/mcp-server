@@ -40,6 +40,7 @@ import { registerCommentTools } from "../tools/comment.js";
 import { registerDashboardTools } from "../tools/dashboard.js";
 import { registerSearchTools } from "../tools/search.js";
 import { registerMemberTools } from "../tools/members.js";
+import { registerFileTools } from "../tools/files.js";
 import { registerAllTools } from "../tools/index.js";
 
 describe("registerAllTools", () => {
@@ -53,7 +54,7 @@ describe("registerAllTools", () => {
     // a new tool is added to this list on purpose, never by accident
     expect([...server.getNames()].sort()).toEqual([
       "add_assignee", "add_comment", "add_follower", "copy_card", "copy_task_list", "create_project",
-      "create_task", "create_task_link", "delete_task", "done_task", "get_overdue_tasks", "get_project",
+      "create_task", "create_task_link", "delete_task", "done_task", "download_file", "get_overdue_tasks", "get_project",
       "get_project_dashboard", "get_task", "get_workspace", "get_workspace_summary", "list_project_members",
       "list_projects", "list_tasks", "list_workspace_members", "list_workspaces", "manawork_guide",
       "move_card", "move_task_list", "remove_assignee", "search_tasks", "update_comment", "update_project_status",
@@ -927,5 +928,55 @@ describe("mutation tools - backend failure handling (ISSUE-04)", () => {
     client.put.mockResolvedValue({ success: false });
     const result = await server.getHandler("add_follower")({ taskId: "t1", userId: "u1" });
     expect(result.content[0].text).toContain("Failed to add follower");
+  });
+});
+
+describe("file tools", () => {
+  let server: ReturnType<typeof createMockServer>;
+  let client: MockClient;
+
+  beforeEach(() => {
+    server = createMockServer();
+    client = createMockClient();
+    registerFileTools(
+      server as unknown as import("@modelcontextprotocol/sdk/server/mcp.js").McpServer,
+      client as unknown as import("../client.js").ManaClient
+    );
+  });
+
+  it("download_file - returns the presigned link with expiry", async () => {
+    client.get.mockResolvedValue({
+      success: true,
+      obj: { url: "https://bucket.s3.ap-southeast-1.amazonaws.com/gantt/t1/report.pdf?X-Amz-Signature=abc", expiresIn: 300 },
+    });
+
+    const result = await server.getHandler("download_file")({ taskId: "t1", fileName: "report.pdf" });
+    expect(client.get).toHaveBeenCalledWith("/file/link/t1/report.pdf");
+    expect(result.content[0].text).toContain("https://bucket.s3.ap-southeast-1.amazonaws.com/gantt/t1/report.pdf?X-Amz-Signature=abc");
+    expect(result.content[0].text).toContain("expires in 5 minutes");
+  });
+
+  it("download_file - URL-encodes unsafe file names in the request path", async () => {
+    client.get.mockResolvedValue({ success: true, obj: { url: "https://x/y", expiresIn: 300 } });
+    await server.getHandler("download_file")({ taskId: "t1", fileName: "my file (v2).pdf" });
+    expect(client.get).toHaveBeenCalledWith("/file/link/t1/my%20file%20(v2).pdf");
+  });
+
+  it("download_file - prefixes relative links with MANA_API_URL (local storage)", async () => {
+    process.env.MANA_API_URL = "https://api.manawork.com/";
+    try {
+      client.get.mockResolvedValue({ success: true, obj: { url: "/download/gantt/t1/report.pdf", expiresIn: 300 } });
+      const result = await server.getHandler("download_file")({ taskId: "t1", fileName: "report.pdf" });
+      expect(result.content[0].text).toContain("https://api.manawork.com/download/gantt/t1/report.pdf");
+    } finally {
+      delete process.env.MANA_API_URL;
+    }
+  });
+
+  it("download_file - reports failure without leaking whether the file exists", async () => {
+    client.get.mockResolvedValue({ success: false, data: "not found data", obj: null });
+    const result = await server.getHandler("download_file")({ taskId: "t1", fileName: "report.pdf" });
+    expect(result.content[0].text).toContain("Failed to get download link");
+    expect(result.content[0].text).toContain("not found");
   });
 });

@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.2.8
+
+### Added
+
+- `download_file(taskId, fileName)` - secure download links for card
+  attachments. New backend endpoint `GET /file/link/:taskId/:fileName`
+  authenticates the caller, verifies they are an admin/member of the task's
+  project, and returns a 5-minute presigned URL (S3). This avoids the
+  unauthenticated `/file/<taskId>/<name>` URL scheme (IDOR).
+- `get_task` now points at `download_file` from its Files section, and the
+  guide documents the attachment workflow.
+
+### Security
+
+- Attachment links require login + project membership; unauthorized callers
+  get the same "not found" as missing files (no enumeration). File names are
+  validated as a single path segment (traversal-proof).
+
 ## 1.2.7
 
 ### Fixed

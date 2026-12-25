@@ -59,6 +59,13 @@ All cards under it will be moved/copied too.
 ### "ใครอยู่ใน project นี้" / "Who's in this project?"
 \`list_project_members\` → names, emails, roles, user IDs
 
+### "ดาวน์โหลดไฟล์แนบในการ์ด" / "Download card attachment"
+\`get_task\` lists the card's files, then:
+\`\`\`
+download_file(taskId="t1", fileName="report.pdf")
+\`\`\`
+Returns a secure link that expires in ~5 minutes (re-ask after expiry). Requires your account to be a member of the card's project.
+
 ### "มอบหมายงาน" / "Assign task"
 1. \`list_project_members\` → find the person
 2. \`add_assignee\` with taskId + their name/email/userId
@@ -89,6 +96,7 @@ All cards under it will be moved/copied too.
 | List projects | list_projects |
 | List tasks | list_tasks |
 | Get task detail | get_task |
+| Download attachment | download_file |
 
 ### Tips
 - A section (task list) is a top-level task whose parentId equals the projectId; a card's parentId is its section's ID. \`list_tasks\` shows all of this grouped - you rarely need raw parentId.

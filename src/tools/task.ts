@@ -204,7 +204,8 @@ ${todoList || "No items"}
 ${comments || "No comments"}
 
 ## Files (${(t.files || []).filter((f) => !f.inTrashcan).length})
-${files || "No files"}`;
+${files || "No files"}
+Get download links with download_file(taskId, "<fileName>")`;
 
       return { content: [{ type: "text", text }] };
     }

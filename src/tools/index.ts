@@ -7,6 +7,7 @@ import { registerCommentTools } from "./comment.js";
 import { registerDashboardTools } from "./dashboard.js";
 import { registerSearchTools } from "./search.js";
 import { registerMemberTools } from "./members.js";
+import { registerFileTools } from "./files.js";
 
 export function registerAllTools(server: McpServer, client: ManaClient) {
   registerWorkspaceTools(server, client);
@@ -16,4 +17,5 @@ export function registerAllTools(server: McpServer, client: ManaClient) {
   registerDashboardTools(server, client);
   registerSearchTools(server, client);
   registerMemberTools(server, client);
+  registerFileTools(server, client);
 }

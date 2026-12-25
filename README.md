@@ -140,7 +140,7 @@ My MANA API key is the one shown above. After adding it, restart and list my wor
 }
 ```
 
-## Available Tools (29)
+## Available Tools (30)
 
 ### Guide
 | Tool | Description |
@@ -168,6 +168,7 @@ My MANA API key is the one shown above. After adding it, restart and list my wor
 |------|-------------|
 | `list_tasks` | List tasks grouped by section (shows which card is in which section, with section IDs; optional `sectionId` filter) |
 | `get_task` | Get task details with comments, files, and todo list |
+| `download_file` | Get a secure, expiring (5 min) download link for a card attachment |
 | `create_task` | Create a new task |
 | `update_task` | Update task properties including **parentId (change section/swimlane)**, name, dates, priority, progress, status |
 | `done_task` | Mark task as completed |
