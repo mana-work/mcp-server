@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.9
+
+### Fixed
+
+- `download_file` actually works on local-disk storage (what production
+  runs today): the backend now also exposes `GET /file/download/:taskId/:fileName`
+  (same auth + project-membership checks) and the tool fetches the bytes
+  itself - images return inline as image content blocks, text files as
+  text, other binaries are saved to /tmp/manawork-files with the path
+  returned. Presigned links are still preferred when S3 storage is on.
+
 ## 1.2.8
 
 ### Added

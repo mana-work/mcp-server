@@ -30,6 +30,7 @@ function createMockClient(): MockClient {
     post: vi.fn(),
     put: vi.fn(),
     del: vi.fn(),
+    getRaw: vi.fn(),
   };
 }
 
@@ -962,21 +963,46 @@ describe("file tools", () => {
     expect(client.get).toHaveBeenCalledWith("/file/link/t1/my%20file%20(v2).pdf");
   });
 
-  it("download_file - prefixes relative links with MANA_API_URL (local storage)", async () => {
-    process.env.MANA_API_URL = "https://api.manawork.com/";
-    try {
-      client.get.mockResolvedValue({ success: true, obj: { url: "/download/gantt/t1/report.pdf", expiresIn: 300 } });
-      const result = await server.getHandler("download_file")({ taskId: "t1", fileName: "report.pdf" });
-      expect(result.content[0].text).toContain("https://api.manawork.com/download/gantt/t1/report.pdf");
-    } finally {
-      delete process.env.MANA_API_URL;
-    }
+  // local storage (prod วันนี้): link เป็น path สัมพัทธ์ → ดึงไบต์ผ่าน /file/download ที่ auth แล้ว
+  function fakeRawResponse(contentType: string, body: Buffer) {
+    return {
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      headers: { get: (name: string) => (name.toLowerCase() === "content-type" ? contentType : null) },
+      arrayBuffer: async () => body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength),
+    };
+  }
+
+  it("download_file - local storage: image comes back as an image content block", async () => {
+    client.get.mockResolvedValue({ success: true, obj: { url: "/download/gantt/t1/pic.png", expiresIn: 300 } });
+    const png = Buffer.from("89504e470d0a1a0a", "hex"); // PNG magic bytes
+    client.getRaw.mockResolvedValue(fakeRawResponse("image/png", png));
+
+    const result = await server.getHandler("download_file")({ taskId: "t1", fileName: "pic.png" });
+    expect(client.getRaw).toHaveBeenCalledWith("/file/download/t1/pic.png");
+    expect(result.content[0].type).toBe("image");
+    expect((result.content[0] as { data?: string }).data).toBe(png.toString("base64"));
+    expect((result.content[0] as { mimeType?: string }).mimeType).toBe("image/png");
+    expect(result.content[1].type).toBe("text");
+    expect(result.content[1].text).toContain("pic.png");
+  });
+
+  it("download_file - local storage: text file comes back as text content", async () => {
+    client.get.mockResolvedValue({ success: true, obj: { url: "/download/gantt/t1/notes.txt", expiresIn: 300 } });
+    client.getRaw.mockResolvedValue(fakeRawResponse("text/plain", Buffer.from("hello world")));
+
+    const result = await server.getHandler("download_file")({ taskId: "t1", fileName: "notes.txt" });
+    expect(result.content[0].type).toBe("text");
+    expect(result.content[0].text).toContain("hello world");
   });
 
   it("download_file - reports failure without leaking whether the file exists", async () => {
     client.get.mockResolvedValue({ success: false, data: "not found data", obj: null });
+    client.getRaw.mockResolvedValue({ ok: false, status: 404, statusText: "Not Found", headers: { get: () => null }, arrayBuffer: async () => new ArrayBuffer(0) });
+
     const result = await server.getHandler("download_file")({ taskId: "t1", fileName: "report.pdf" });
-    expect(result.content[0].text).toContain("Failed to get download link");
-    expect(result.content[0].text).toContain("not found");
+    expect(result.content[0].text).toContain("Failed to download");
+    expect(result.content[0].text).toContain("404");
   });
 });

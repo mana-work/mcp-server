@@ -123,6 +123,19 @@ export class ManaClient {
     return this.request<T>("GET", path);
   }
 
+  // [FILES] raw GET ที่คง body/binary ไว้ — สำหรับดาวน์โหลดไฟล์แนบ (JSON parse ไม่ได้ใช้กับ binary)
+  async getRaw(path: string): Promise<Response> {
+    await this.authenticate();
+    return fetch(`${this.baseUrl}${path}`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${this.token}`,
+        "Content-Type": "application/json",
+      },
+      signal: AbortSignal.timeout(ManaClient.REQUEST_TIMEOUT_MS),
+    });
+  }
+
   async post<T = unknown>(path: string, body?: unknown): Promise<ManaResponse<T>> {
     return this.request<T>("POST", path, body);
   }

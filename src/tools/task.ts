@@ -205,7 +205,7 @@ ${comments || "No comments"}
 
 ## Files (${(t.files || []).filter((f) => !f.inTrashcan).length})
 ${files || "No files"}
-Get download links with download_file(taskId, "<fileName>")`;
+Load attachments with download_file(taskId, "<fileName>") - images inline, text as text, binaries saved locally`;
 
       return { content: [{ type: "text", text }] };
     }

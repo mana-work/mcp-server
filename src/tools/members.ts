@@ -64,7 +64,7 @@ All cards under it will be moved/copied too.
 \`\`\`
 download_file(taskId="t1", fileName="report.pdf")
 \`\`\`
-Returns a secure link that expires in ~5 minutes (re-ask after expiry). Requires your account to be a member of the card's project.
+Images come back inline (you see them), text files as text, other binaries are saved to /tmp/manawork-files. When the storage backend supports it, an expiring link is returned instead. Requires your account to be a member of the card's project.
 
 ### "มอบหมายงาน" / "Assign task"
 1. \`list_project_members\` → find the person
