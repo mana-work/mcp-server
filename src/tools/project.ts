@@ -10,7 +10,7 @@ export function registerProjectTools(server: McpServer, client: ManaClient) {
     "List all projects in a workspace",
     { workspaceId: z.string().describe("Workspace ID") },
     async ({ workspaceId }) => {
-      const res = await client.get<Project[]>(`/get/all/projects/${workspaceId}`);
+      const res = await client.get<Project[]>(`/get/all/projects/${encodeURIComponent(workspaceId)}`);
       const projects = res.obj || res.data || [];
       const list = Array.isArray(projects)
         ? projects
@@ -34,7 +34,7 @@ export function registerProjectTools(server: McpServer, client: ManaClient) {
     "Get detailed information about a specific project",
     { projectId: z.string().describe("Project ID") },
     async ({ projectId }) => {
-      const res = await client.get<Project>(`/get/project/${projectId}`);
+      const res = await client.get<Project>(`/get/project/${encodeURIComponent(projectId)}`);
       // [FIX: TC-P04] backend คืน { success:false, data:"not to access", obj:null } เมื่อ projectId
       // ไม่มีอยู่ — ก่อนหน้านี้ `res.obj || res.data` ตกลงไปที่ error string (truthy) แล้ว render
       // `# undefined`. เช็ค success ก่อน + guard กรณี p เป็น string - 2026-07-30
@@ -49,7 +49,7 @@ export function registerProjectTools(server: McpServer, client: ManaClient) {
       // ใช้ projectId จาก input แทน p._id และลบ field ที่ไม่มีออกจาก output - 2026-07-17
       const text = `# ${p.name}
 
-**ID:** ${projectId}
+**ID:** ${encodeURIComponent(projectId)}
 **Status:** ${PROJECT_STATUS[p.status] ?? p.status}
 **Start Date:** ${p.start || "Not set"}
 **Due Date:** ${p.dueDate || "Not set"}
@@ -111,7 +111,7 @@ export function registerProjectTools(server: McpServer, client: ManaClient) {
       status: z.number().describe("Status: 0=No status, 1=Scheduled, 2=In progress, 3=Completed, 4=On hold, 5=Cancelled"),
     },
     async ({ projectId, status }) => {
-      await client.put(`/update/status/project/${projectId}`, { status });
+      await client.put(`/update/status/project/${encodeURIComponent(projectId)}`, { status });
       return { content: [{ type: "text", text: `Project status updated to **${PROJECT_STATUS[status] || status}**` }] };
     }
   );

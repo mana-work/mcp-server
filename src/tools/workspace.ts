@@ -10,7 +10,7 @@ import type { Workspace, Project } from "../types.js";
 // อย่าใช้ใน list_workspaces (เดิมเรียก N ครั้งต่อ N workspaces = N+1)
 async function countProjectsInWorkspace(client: ManaClient, workspaceId: string): Promise<number> {
   try {
-    const res = await client.get<Project[]>(`/get/all/projects/${workspaceId}`);
+    const res = await client.get<Project[]>(`/get/all/projects/${encodeURIComponent(workspaceId)}`);
     const projects = res.obj || res.data || [];
     return Array.isArray(projects)
       ? projects.filter((p: Project) => !p.inTrashcan && !p.isSave).length
@@ -45,7 +45,7 @@ export function registerWorkspaceTools(server: McpServer, client: ManaClient) {
     "Get details of a specific workspace including its projects and members",
     { workspaceId: z.string().describe("Workspace ID") },
     async ({ workspaceId }) => {
-      const res = await client.get<Workspace>(`/get/workspace/by/${workspaceId}`);
+      const res = await client.get<Workspace>(`/get/workspace/by/${encodeURIComponent(workspaceId)}`);
       const ws = res.obj || res.data;
       if (!ws) return { content: [{ type: "text", text: "Workspace not found" }] };
       // [FIX: BUG-02W] นับ project จริงเพราะ backend /get/workspace/by/:id ไม่ส่ง field projects - 2026-07-24

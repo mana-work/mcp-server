@@ -136,7 +136,7 @@ export function registerTaskTools(server: McpServer, client: ManaClient) {
     "Get detailed information about a specific task including comments, files, and todo list",
     { taskId: z.string().describe("Task ID") },
     async ({ taskId }) => {
-      const res = await client.get<GanttTask>(`/gantt/${taskId}`);
+      const res = await client.get<GanttTask>(`/gantt/${encodeURIComponent(taskId)}`);
       // [FIX: TC-T05] backend คืน { success:false, data:"not found data", obj:null } เมื่อ taskId
       // ไม่มีอยู่ — ก่อนหน้านี้ `res.obj || res.data` ตกลงไปที่ error string (truthy) แล้ว render
       // `# undefined`. เช็ค success ก่อน + guard กรณี t เป็น string - 2026-07-30
@@ -280,15 +280,15 @@ Load attachments with download_file(taskId, "<fileName>") - images inline, text 
       if (status === "done") body.done = true;
       if (status === "active") body.done = false;
 
-      const res = await client.put(`/data/task/${taskId}`, body);
+      const res = await client.put(`/data/task/${encodeURIComponent(taskId)}`, body);
       // [FIX: BUG-02] ตรวจ `res.success` ก่อนรายงาน success — ก่อนหน้านี้ discard ผลแล้ว
       // รายงาน `updated successfully` เสมอ ทำให้ update ล้มเหลวแต่ผู้ใช้ไม่รู้ (verified ระหว่าง
       // retest TC-10 — backend คืน success:false แต่ tool รายงาน success ลวง). pattern
       // เดียวกับ ISSUE-04 ที่แก้แล้วใน done_task/delete_task - 2026-07-22
       if (!res.success) {
-        return { content: [{ type: "text", text: `Failed to update task ${taskId}: ${res.message || res.data || "backend rejected the request"}` }] };
+        return { content: [{ type: "text", text: `Failed to update task ${encodeURIComponent(taskId)}: ${res.message || res.data || "backend rejected the request"}` }] };
       }
-      return { content: [{ type: "text", text: `Task ${taskId} updated successfully` }] };
+      return { content: [{ type: "text", text: `Task ${encodeURIComponent(taskId)} updated successfully` }] };
     }
   );
 
@@ -302,11 +302,11 @@ Load attachments with download_file(taskId, "<fileName>") - images inline, text 
       // [FIX: BUG-03T] backend doneTask.db.js:17 ต้องการ model.done เป็น true/false อย่างชัดเจน
       // — ก่อนหน้านี้เรียก put โดยไม่ส่ง body -> model.done undefined -> invalidData ->
       // "backend rejected the request". ส่ง { done: true } ตาม contract - 2026-07-24
-      const res = await client.put(`/done/task/${taskId}`, { done: true });
+      const res = await client.put(`/done/task/${encodeURIComponent(taskId)}`, { done: true });
       if (!res.success) {
-        return { content: [{ type: "text", text: `Failed to mark task ${taskId} as done: ${res.message || res.data || "backend rejected the request"}` }] };
+        return { content: [{ type: "text", text: `Failed to mark task ${encodeURIComponent(taskId)} as done: ${res.message || res.data || "backend rejected the request"}` }] };
       }
-      return { content: [{ type: "text", text: `Task ${taskId} marked as done` }] };
+      return { content: [{ type: "text", text: `Task ${encodeURIComponent(taskId)} marked as done` }] };
     }
   );
 
@@ -317,11 +317,11 @@ Load attachments with download_file(taskId, "<fileName>") - images inline, text 
     async ({ taskId }) => {
       // [FIX: ISSUE-04] ตรวจผลลัพธ์จาก backend ก่อนรายงาน success - ก่อนหน้านี้ discard
       // ผลแล้วรายงานสำเร็จเสมอ ทำให้ delete ล้มเหลวแต่ get_task ยังอ่านได้ - 2026-07-17
-      const res = await client.del(`/data/task/${taskId}`);
+      const res = await client.del(`/data/task/${encodeURIComponent(taskId)}`);
       if (!res.success) {
-        return { content: [{ type: "text", text: `Failed to delete task ${taskId}: ${res.message || "backend rejected the request"}` }] };
+        return { content: [{ type: "text", text: `Failed to delete task ${encodeURIComponent(taskId)}: ${res.message || "backend rejected the request"}` }] };
       }
-      return { content: [{ type: "text", text: `Task ${taskId} deleted` }] };
+      return { content: [{ type: "text", text: `Task ${encodeURIComponent(taskId)} deleted` }] };
     }
   );
 

@@ -44,7 +44,7 @@ export function registerFileTools(server: McpServer, client: ManaClient) {
     async ({ taskId, fileName }) => {
       // 1) ขอลิงก์ก่อน — ถ้าได้ presigned URL (S3) คืนลิงก์ให้ใช้ curl ได้เลย
       const link = await client.get<{ url: string; expiresIn?: number }>(
-        `/file/link/${taskId}/${encodeURIComponent(fileName)}`
+        `/file/link/${encodeURIComponent(taskId)}/${encodeURIComponent(fileName)}`
       );
       if (link.success && link.obj && typeof link.obj.url === "string" && link.obj.url.startsWith("http")) {
         const minutes = link.obj.expiresIn ? Math.round(link.obj.expiresIn / 60) : 5;
@@ -59,7 +59,7 @@ export function registerFileTools(server: McpServer, client: ManaClient) {
       }
 
       // 2) local storage — ดึงไบต์ผ่านช่องทางที่ auth แล้วแทน
-      const res = await client.getRaw(`/file/download/${taskId}/${encodeURIComponent(fileName)}`);
+      const res = await client.getRaw(`/file/download/${encodeURIComponent(taskId)}/${encodeURIComponent(fileName)}`);
       if (!res.ok) {
         return {
           content: [
@@ -109,10 +109,11 @@ export function registerFileTools(server: McpServer, client: ManaClient) {
       }
 
       // binary อื่น → เซฟท้องถิ่นแล้วบอก path (MCP server รันบนเครื่องเดียวกับ agent)
+      // [M3-audit] 0o700/0o600 — เครื่องที่มีผู้ใช้อื่นอ่านไฟล์แนบไม่ได้
       const dir = join(SAVE_DIR, taskId);
-      await mkdir(dir, { recursive: true });
+      await mkdir(dir, { recursive: true, mode: 0o700 });
       const path = join(dir, fileName);
-      await writeFile(path, buf);
+      await writeFile(path, buf, { mode: 0o600 });
       return {
         content: [
           {

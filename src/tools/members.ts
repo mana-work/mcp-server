@@ -161,7 +161,7 @@ export function registerMemberTools(server: McpServer, client: ManaClient) {
     "List all members of a project (names, emails, roles, user IDs). Use before assigning tasks.",
     { projectId: z.string().describe("Project ID") },
     async ({ projectId }) => {
-      const result = await client.get(`/get/user/in/project/${projectId}`);
+      const result = await client.get(`/get/user/in/project/${encodeURIComponent(projectId)}`);
       if (!result.success) {
         return { content: [{ type: "text", text: `Failed: ${result.data}` }] };
       }
@@ -175,7 +175,7 @@ export function registerMemberTools(server: McpServer, client: ManaClient) {
     "List all members of a workspace (names, emails, roles).",
     { workspaceId: z.string().describe("Workspace ID") },
     async ({ workspaceId }) => {
-      const result = await client.get(`/get/user/in/workspace/${workspaceId}`);
+      const result = await client.get(`/get/user/in/workspace/${encodeURIComponent(workspaceId)}`);
       if (!result.success) {
         return { content: [{ type: "text", text: `Failed: ${result.data}` }] };
       }
@@ -202,17 +202,17 @@ export function registerMemberTools(server: McpServer, client: ManaClient) {
         // พอ client เริ่มปฏิเสธคำตอบที่ไม่ใช่ JSON (404 เป็น HTML) move_card จึงล้มทุกครั้ง; ถ้าอ่าน task ไม่ได้ให้ไปต่อ
         // แล้ว fallback ด้านล่างย้ายด้วย parentId
         try {
-          const task = await client.get(`/gantt/${taskId}`);
+          const task = await client.get(`/gantt/${encodeURIComponent(taskId)}`);
           const pid = (task as any)?.obj?.projectId ?? (task as any)?.projectId;
           if (pid) body.projectId = typeof pid === "string" ? pid : String(pid);
         } catch {
           // อ่าน task ไม่ได้ — ยังพยายามย้ายด้วย fallback
         }
         if (newName) body.text = newName;
-        const result = await client.put(`/move/card/${taskId}`, body);
+        const result = await client.put(`/move/card/${encodeURIComponent(taskId)}`, body);
         if (!result.success) {
           // Fallback: ลอง update_task กับ parentId โดยตรง
-          const fallback = await client.put(`/data/task/${taskId}`, {
+          const fallback = await client.put(`/data/task/${encodeURIComponent(taskId)}`, {
             parentId: toSectionId,
             ...(newName ? { text: newName } : {}),
           });
@@ -232,13 +232,13 @@ export function registerMemberTools(server: McpServer, client: ManaClient) {
         }
         // ถ้ามี section ด้วย → move ต่อใน project ใหม่
         if (toSectionId) {
-          await client.put(`/move/card/${taskId}`, {
+          await client.put(`/move/card/${encodeURIComponent(taskId)}`, {
             projectId: toProjectId,
             activityId: toSectionId,
           });
         }
         if (newName) {
-          await client.put(`/data/task/${taskId}`, { text: newName });
+          await client.put(`/data/task/${encodeURIComponent(taskId)}`, { text: newName });
         }
         return { content: [{ type: "text", text: `Card moved${toSectionId ? " to section" : ""} in project ${toProjectId}.` }] };
       }

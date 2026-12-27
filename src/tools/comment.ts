@@ -9,7 +9,7 @@ interface WorkspaceUserRow { _id: string; email: string; name: string }
 interface WorkspaceUsers { admins?: WorkspaceUserRow[]; members?: WorkspaceUserRow[]; guest?: WorkspaceUserRow[] }
 async function resolveUserId(client: ManaClient, workspaceId: string, query: string): Promise<string | undefined> {
   try {
-    const res = await client.get<WorkspaceUsers>(`/get/user/in/workspace/${workspaceId}`);
+    const res = await client.get<WorkspaceUsers>(`/get/user/in/workspace/${encodeURIComponent(workspaceId)}`);
     const ws = (res.obj || res.data || {}) as WorkspaceUsers;
     const all: WorkspaceUserRow[] = [
       ...(ws.admins || []),
@@ -40,11 +40,11 @@ export function registerCommentTools(server: McpServer, client: ManaClient) {
     async ({ taskId, text }) => {
       // [FIX: ISSUE-04] ตรวจผลลัพธ์จาก backend ก่อนรายงาน success - ก่อนหน้านี้ discard
       // ผลแล้วรายงานสำเร็จเสมอ ทำให้ readback ไม่สอดคล้องกับผลจริง - 2026-07-17
-      const res = await client.put(`/push/comment/${taskId}`, { text });
+      const res = await client.put(`/push/comment/${encodeURIComponent(taskId)}`, { text });
       if (!res.success) {
-        return { content: [{ type: "text", text: `Failed to add comment to task ${taskId}: ${res.message || "backend rejected the request"}` }] };
+        return { content: [{ type: "text", text: `Failed to add comment to task ${encodeURIComponent(taskId)}: ${res.message || "backend rejected the request"}` }] };
       }
-      return { content: [{ type: "text", text: `Comment added to task ${taskId}` }] };
+      return { content: [{ type: "text", text: `Comment added to task ${encodeURIComponent(taskId)}` }] };
     }
   );
 
@@ -61,14 +61,14 @@ export function registerCommentTools(server: McpServer, client: ManaClient) {
     },
     async ({ taskId, commentId, text }) => {
       // [FIX: BUG-01C] ส่ง {_id: commentId, text} ตาม contract ของ backend (model._id) - 2026-07-24
-      const res = await client.put(`/update/comment/${taskId}`, { _id: commentId, text });
+      const res = await client.put(`/update/comment/${encodeURIComponent(taskId)}`, { _id: commentId, text });
       if (!res.success) {
         // [FIX: BUG-NEW-02] เดิม backend updateComment.db.js คืน key `dat` (typo) แทน `data`
         // ทำให้ res.data เป็น undefined — backend แก้ typo แล้ว (2026-07-24) ตอนนี้ res.data
         // ทำงานได้; ยังคง fallback res.message ก่อนเพื่อความปลอดภัย
-        return { content: [{ type: "text", text: `Failed to update comment ${commentId} on task ${taskId}: ${res.message || res.data || "backend rejected the request"}` }] };
+        return { content: [{ type: "text", text: `Failed to update comment ${commentId} on task ${encodeURIComponent(taskId)}: ${res.message || res.data || "backend rejected the request"}` }] };
       }
-      return { content: [{ type: "text", text: `Comment ${commentId} updated on task ${taskId}` }] };
+      return { content: [{ type: "text", text: `Comment ${commentId} updated on task ${encodeURIComponent(taskId)}` }] };
     }
   );
 
@@ -93,17 +93,17 @@ export function registerCommentTools(server: McpServer, client: ManaClient) {
         }
         resolvedUserId = await resolveUserId(client, workspaceId, query);
         if (!resolvedUserId) {
-          return { content: [{ type: "text", text: `No user found matching "${query}" in workspace ${workspaceId}.` }] };
+          return { content: [{ type: "text", text: `No user found matching "${query}" in workspace ${encodeURIComponent(workspaceId)}.` }] };
         }
       }
       if (!resolvedUserId) {
         return { content: [{ type: "text", text: "Provide either userId, or email/name + workspaceId." }] };
       }
-      const res = await client.put(`/push/assignee/${taskId}`, { userId: resolvedUserId });
+      const res = await client.put(`/push/assignee/${encodeURIComponent(taskId)}`, { userId: resolvedUserId });
       if (!res.success) {
-        return { content: [{ type: "text", text: `Failed to assign user ${resolvedUserId} to task ${taskId}: ${res.message || res.data || "backend rejected the request"}` }] };
+        return { content: [{ type: "text", text: `Failed to assign user ${resolvedUserId} to task ${encodeURIComponent(taskId)}: ${res.message || res.data || "backend rejected the request"}` }] };
       }
-      return { content: [{ type: "text", text: `User ${resolvedUserId} assigned to task ${taskId}` }] };
+      return { content: [{ type: "text", text: `User ${resolvedUserId} assigned to task ${encodeURIComponent(taskId)}` }] };
     }
   );
 
@@ -115,8 +115,8 @@ export function registerCommentTools(server: McpServer, client: ManaClient) {
       userId: z.string().describe("User ID to remove"),
     },
     async ({ taskId, userId }) => {
-      await client.put(`/pull/assignee/${taskId}`, { userId });
-      return { content: [{ type: "text", text: `User ${userId} removed from task ${taskId}` }] };
+      await client.put(`/pull/assignee/${encodeURIComponent(taskId)}`, { userId });
+      return { content: [{ type: "text", text: `User ${userId} removed from task ${encodeURIComponent(taskId)}` }] };
     }
   );
 
@@ -130,11 +130,11 @@ export function registerCommentTools(server: McpServer, client: ManaClient) {
     async ({ taskId, userId }) => {
       // [FIX: ISSUE-04] ตรวจผลลัพธ์จาก backend ก่อนรายงาน success - ก่อนหน้านี้ discard
       // ผลแล้วรายงานสำเร็จเสมอ ทำให้ readback ไม่สอดคล้องกับผลจริง - 2026-07-17
-      const res = await client.put(`/push/follower/${taskId}`, { userId });
+      const res = await client.put(`/push/follower/${encodeURIComponent(taskId)}`, { userId });
       if (!res.success) {
-        return { content: [{ type: "text", text: `Failed to add follower ${userId} to task ${taskId}: ${res.message || "backend rejected the request"}` }] };
+        return { content: [{ type: "text", text: `Failed to add follower ${userId} to task ${encodeURIComponent(taskId)}: ${res.message || "backend rejected the request"}` }] };
       }
-      return { content: [{ type: "text", text: `User ${userId} added as follower to task ${taskId}` }] };
+      return { content: [{ type: "text", text: `User ${userId} added as follower to task ${encodeURIComponent(taskId)}` }] };
     }
   );
 }

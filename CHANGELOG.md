@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.10
+
+### Security
+
+- Every path parameter interpolated into a request URL is now
+  `encodeURIComponent`-encoded (42 sites) - agent-supplied IDs can no
+  longer redirect a request to a different backend path through URL
+  normalization.
+- Attachments saved by `download_file` go to a 0700 directory with 0600
+  files - other local users can no longer read them.
+- The server version reported to clients now comes from package.json
+  (was hardcoded "1.0.0").
+
 ## 1.2.9
 
 ### Fixed

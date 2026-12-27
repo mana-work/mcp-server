@@ -41,7 +41,7 @@ export function registerDashboardTools(server: McpServer, client: ManaClient) {
       projectId: z.string().optional().describe("Specific project ID (optional, shows all if omitted)"),
     },
     async ({ workspaceId, projectId }) => {
-      const res = await client.get<Project[]>(`/get/all/projects/${workspaceId}`);
+      const res = await client.get<Project[]>(`/get/all/projects/${encodeURIComponent(workspaceId)}`);
       let projects = ((res.obj || res.data || []) as Project[]).filter(
         (p: Project) => !p.inTrashcan && !p.isSave
       );

@@ -2,8 +2,12 @@
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { createRequire } from "node:module";
 import { ManaClient } from "./client.js";
 import { registerAllTools } from "./tools/index.js";
+
+// [L4-audit] เวอร์ชันจริงจาก package.json (เดิม hardcode "1.0.0" พิมพ์ข้อมูลผิด)
+const { version } = createRequire(import.meta.url)("../package.json");
 
 const MANA_API_URL = process.env.MANA_API_URL;
 const MANA_API_KEY = process.env.MANA_API_KEY || process.env.MANA_TOKEN;
@@ -22,7 +26,7 @@ if (!MANA_API_KEY) {
 
 const server = new McpServer({
   name: "manawork",
-  version: "1.0.0",
+  version: version,
 });
 
 const client = new ManaClient(MANA_API_URL, MANA_API_KEY);
