@@ -31,6 +31,7 @@ function createMockClient(): MockClient {
     put: vi.fn(),
     del: vi.fn(),
     getRaw: vi.fn(),
+    postMultipart: vi.fn(),
   };
 }
 
@@ -59,7 +60,7 @@ describe("registerAllTools", () => {
       "get_project_dashboard", "get_task", "get_workspace", "get_workspace_summary", "list_project_members",
       "list_projects", "list_tasks", "list_workspace_members", "list_workspaces", "manawork_guide",
       "move_card", "move_task_list", "remove_assignee", "search_tasks", "update_comment", "update_project_status",
-      "update_task",
+      "update_task", "upload_file",
     ]);
   });
 });
@@ -1004,5 +1005,48 @@ describe("file tools", () => {
     const result = await server.getHandler("download_file")({ taskId: "t1", fileName: "report.pdf" });
     expect(result.content[0].text).toContain("Failed to download");
     expect(result.content[0].text).toContain("404");
+  });
+});
+
+describe("file tools - upload_file", () => {
+  let server: ReturnType<typeof createMockServer>;
+  let client: MockClient;
+  const tmp = "/tmp/opencode/upload-test.txt";
+
+  beforeEach(async () => {
+    server = createMockServer();
+    client = createMockClient();
+    registerFileTools(
+      server as unknown as import("@modelcontextprotocol/sdk/server/mcp.js").McpServer,
+      client as unknown as import("../client.js").ManaClient
+    );
+    const { writeFile, mkdir } = await import("node:fs/promises");
+    await mkdir("/tmp/opencode", { recursive: true });
+    await writeFile(tmp, "hello attachment");
+  });
+
+  it("upload_file - posts multipart with the task id and reports the stored name", async () => {
+    client.postMultipart.mockResolvedValue({ success: true, obj: { name: "1737_upload-test.txt", mimetype: "text/plain" } });
+
+    const result = await server.getHandler("upload_file")({ taskId: "t1", filePath: tmp });
+    expect(client.postMultipart).toHaveBeenCalledWith("/upload/file", expect.any(FormData));
+    const form = client.postMultipart.mock.calls[0][1] as FormData;
+    expect(form.get("_id")).toBe("t1");
+    expect((form.get("file") as File).name).toBe("upload-test.txt");
+    expect(result.content[0].text).toContain("1737_upload-test.txt");
+    expect(result.content[0].text).toContain("task t1");
+  });
+
+  it("upload_file - surfaces backend rejection (malware scan)", async () => {
+    client.postMultipart.mockResolvedValue({ success: false, data: "upload rejected: file content looks like Windows executable (MZ)" });
+    const result = await server.getHandler("upload_file")({ taskId: "t1", filePath: tmp });
+    expect(result.content[0].text).toContain("Upload rejected");
+    expect(result.content[0].text).toContain("Windows executable");
+  });
+
+  it("upload_file - missing local file fails before any request", async () => {
+    const result = await server.getHandler("upload_file")({ taskId: "t1", filePath: "/tmp/opencode/definitely-missing-xyz.bin" });
+    expect(result.content[0].text).toContain("file not found");
+    expect(client.postMultipart).not.toHaveBeenCalled();
   });
 });

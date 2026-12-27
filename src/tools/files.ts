@@ -9,13 +9,14 @@
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, writeFile, stat, readFile } from "node:fs/promises";
+import { join, basename } from "node:path";
 import type { ManaClient } from "../client.js";
 
 const MAX_BYTES = 25 * 1024 * 1024; // 25 MB - กันระเบิด context ของ AI client
 const MAX_TEXT_CHARS = 50_000;
 const SAVE_DIR = "/tmp/manawork-files";
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // ตรง limit ของ backend
 
 function isTextLike(contentType: string, fileName: string): boolean {
   const ct = contentType.toLowerCase();
@@ -119,6 +120,66 @@ export function registerFileTools(server: McpServer, client: ManaClient) {
           {
             type: "text",
             text: `Saved **${fileName}** (${contentType}, ${buf.length} bytes) to ${path}. Read it from there.`,
+          },
+        ],
+      };
+    }
+  );
+
+  // [UPLOAD] อัปโหลดไฟล์จากเครื่อง agent ไปแนบกับการ์ด
+  // ผ่าน backend ที่ auth + ตรวสิทธิ์ + สแกนมลภาวะ (นามสกุลห้าม / ไฟล์ปลอมตัว / EICAR /
+  // SVG ฝังสคริปต์ / ClamAV เมื่อตั้ง CLAMD_HOST) — ไฟล์ที่ไม่ผ่านจะถูกปฏิเสธที่นั่น
+  server.tool(
+    "upload_file",
+    "Attach a local file to a task/card. The backend scans it (dangerous types, disguised executables, malware signatures) and rejects anything suspicious. Max 25 MB.",
+    {
+      taskId: z.string().describe("ID of the task/card to attach the file to"),
+      filePath: z.string().describe("Local path of the file to upload (absolute, or relative to the working directory)"),
+      name: z.string().optional().describe("Override the file name shown on the card (defaults to the local file name)"),
+    },
+    async ({ taskId, filePath, name }) => {
+      let info;
+      try {
+        info = await stat(filePath);
+      } catch {
+        return { content: [{ type: "text", text: `Cannot read ${filePath}: file not found.` }] };
+      }
+      if (!info.isFile()) {
+        return { content: [{ type: "text", text: `${filePath} is not a regular file.` }] };
+      }
+      if (info.size > MAX_UPLOAD_BYTES) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `${filePath} is ${(info.size / 1048576).toFixed(1)} MB - over the 25 MB limit.`,
+            },
+          ],
+        };
+      }
+      const buf = await readFile(filePath);
+      const fileName = name || basename(filePath);
+
+      const form = new FormData();
+      form.append("_id", taskId);
+      form.append("file", new Blob([buf]), fileName);
+
+      const res = await client.postMultipart<{ name: string; mimetype: string }>(
+        `/upload/file`,
+        form
+      );
+      if (!res.success) {
+        return {
+          content: [
+            { type: "text", text: `Upload rejected: ${res.data || res.message || "unknown reason"}` },
+          ],
+        };
+      }
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Attached **${res.obj?.name || fileName}** to task ${taskId} (${res.obj?.mimetype || "?"}, ${buf.length} bytes).`,
           },
         ],
       };

@@ -140,6 +140,19 @@ export class ManaClient {
     return this.request<T>("POST", path, body);
   }
 
+  // [FILES] multipart POST — สำหรับอัปโหลดไฟล์แนบ (FormData/undici กำหนด boundary เอง
+  // ห้ามตั้ง Content-Type เอง ไม่งั้น boundary หาย)
+  async postMultipart<T = unknown>(path: string, form: FormData): Promise<ManaResponse<T>> {
+    await this.authenticate();
+    const response = await fetch(`${this.baseUrl}${path}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${this.token}` },
+      body: form,
+      signal: AbortSignal.timeout(ManaClient.REQUEST_TIMEOUT_MS),
+    });
+    return this.safeJson<ManaResponse<T>>(response, `POST ${path}`);
+  }
+
   async put<T = unknown>(path: string, body?: unknown): Promise<ManaResponse<T>> {
     return this.request<T>("PUT", path, body);
   }

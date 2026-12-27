@@ -66,6 +66,13 @@ download_file(taskId="t1", fileName="report.pdf")
 \`\`\`
 Images come back inline (you see them), text files as text, other binaries are saved to /tmp/manawork-files. When the storage backend supports it, an expiring link is returned instead. Requires your account to be a member of the card's project.
 
+### "แนบไฟล์เข้าการ์ด" / "Attach a file to a card"
+\`\`\`
+upload_file(taskId="t1", filePath="./report.pdf")
+\`\`\`
+The backend scans every upload (dangerous file types, executables disguised
+as images, malware signatures) and rejects anything suspicious.
+
 ### "มอบหมายงาน" / "Assign task"
 1. \`list_project_members\` → find the person
 2. \`add_assignee\` with taskId + their name/email/userId
@@ -97,6 +104,7 @@ Images come back inline (you see them), text files as text, other binaries are s
 | List tasks | list_tasks |
 | Get task detail | get_task |
 | Download attachment | download_file |
+| Upload attachment | upload_file |
 
 ### Tips
 - A section (task list) is a top-level task whose parentId equals the projectId; a card's parentId is its section's ID. \`list_tasks\` shows all of this grouped - you rarely need raw parentId.

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.11
+
+### Added
+
+- `upload_file(taskId, filePath, name?)` - attach a local file to a card.
+  Goes through the hardened backend endpoint: login + workspace membership
+  required, 25 MB cap, and every upload is scanned (blocked extensions,
+  executables disguised as images, EICAR, SVG with scripts, ClamAV when
+  configured) before it is stored.
+
 ## 1.2.10
 
 ### Security
