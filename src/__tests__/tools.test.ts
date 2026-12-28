@@ -383,27 +383,30 @@ describe("task tools", () => {
   });
 
   it("get_task - should show task details with comments and files", async () => {
-    client.get.mockResolvedValue({
-      success: true,
-      obj: {
-        _id: "t1", projectId: "p1", parentId: "sec1", text: "My Task", done: false, progress: 0.3, duration: 10,
-        start_date: "2024-01-01", end_date: "2024-01-10", description: "Desc",
-        assignee: ["u1", "u2"], follower: ["u3"], priority: "High", impact: "Medium",
-        doneBy: "", doneDate: "", income: 1000, expenses: 500,
-        toDolist: [{ check: true, name: "Sub task 1", assignee: "", doneBy: "" }],
-        files: [{ defaultName: "file.pdf", inTrashcan: false }],
-      },
-    });
-    // [FIX: BUG-01C] comments are fetched via POST /data mode:"commentsAndFiles"
-    client.post.mockResolvedValue({
-      success: true,
-      obj: [
-        { _id: "c1", type: "comment", text: "Hello", createBy: "u1", createName: "User One", createdAt: "2024-01-01" },
-      ],
-    });
+    // GET /gantt/:id → task · GET /get/comment/file/:id → comments+files (route ใหม่แทน POST /data mode เก่า)
+    client.get
+      .mockResolvedValueOnce({
+        success: true,
+        obj: {
+          _id: "t1", projectId: "p1", parentId: "sec1", text: "My Task", done: false, progress: 0.3, duration: 10,
+          start_date: "2024-01-01", end_date: "2024-01-10", description: "Desc",
+          assignee: ["u1", "u2"], follower: ["u3"], priority: "High", impact: "Medium",
+          doneBy: "", doneDate: "", income: 1000, expenses: 500,
+          toDolist: [{ check: true, name: "Sub task 1", assignee: "", doneBy: "" }],
+          files: [{ defaultName: "file.pdf", pathFile: "1798file.pdf", inTrashcan: false }],
+        },
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        obj: [
+          { _id: "f1", type: "file", defaultName: "file.pdf", pathFile: "1798file.pdf", createBy: "u1", createdAt: "2024-01-01" },
+          { _id: "c1", type: "comment", text: "Hello", createBy: "u1", createName: "User One", createdAt: "2024-01-01" },
+        ],
+      });
 
     const handler = server.getHandler("get_task");
     const result = await handler({ taskId: "t1" });
+    expect(client.get).toHaveBeenNthCalledWith(2, "/get/comment/file/t1");
     expect(result.content[0].text).toContain("My Task");
     expect(result.content[0].text).toContain("**Section/Parent ID:** sec1");
     expect(result.content[0].text).toContain("[x] Sub task 1");

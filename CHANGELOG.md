@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.12
+
+### Fixed
+
+- `get_task` showed `Comments (0)` on every card: it still called the old
+  `POST /data {mode:"commentsAndFiles"}` dispatch, which the backend
+  removed (POST /data now only serves the "cards" listing). Comments and
+  files now come from the dedicated `GET /get/comment/file/:id` route -
+  verified live against production.
+
 ## 1.2.11
 
 ### Added

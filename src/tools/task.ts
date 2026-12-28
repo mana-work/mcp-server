@@ -147,20 +147,14 @@ export function registerTaskTools(server: McpServer, client: ManaClient) {
       if (!t || typeof t === "string") return { content: [{ type: "text", text: "Task not found" }] };
 
       // [FIX: BUG-01C] backend /gantt/:id คืนแค่ countComments ไม่คืน array comments
-      // (getGanttById.db.js:165) -> ก่อนหน้านี้ get_task แสดง "Comments (0)" เสมอ.
-      // ดึง comment จริงผ่าน /data mode:"commentsAndFiles" (getCommentFile.db.js) ที่คืน
-      // res.obj = [{_id, text, createBy, createName, createdAt, type:"comment"|"file"}] - 2026-07-24
+      // (getGanttById.db.js) → ดึง comment จริงผ่าน GET /get/comment/file/:id
+      // [FIX: 0-COMMENTS] เดิมใช้ POST /data {mode:"commentsAndFiles"} ซึ่ง backend
+      // ถอดโหมดนี้ออกแล้ว (POST /data ตอนนี้จัดการเฉพาะ mode "cards" ของ list_tasks) —
+      // ทุกการ์ดจึงแสดง Comments (0) แม้ในเว็บมี comment · route ใหม่คืน
+      // res.obj = [{type:"comment"|"file", _id, text, createBy, createName, createdAt, ...}]
       let realComments: Array<{ _id?: string; text: string; createBy: string; createName?: string; createdAt: string }> = [];
       try {
-        // [FIX: BUG-NEW-03] getData.module.js บังคับ req.body.projectId สำหรับทุก mode
-        // (เช็คก่อน dispatch เข้า getData3.db.js) ก่อนหน้านี้ส่งแค่ {_id, mode} -> projectId
-        // undefined -> คืน "invalid data" -> cf.obj null -> แสดง Comments (0) ทั้งที่มี comment.
-        // เพิ่ม projectId (มีใน task object t) เข้าไปใน payload - 2026-07-24
-        const cf = await client.post<unknown[]>("/data", {
-          projectId: t.projectId,
-          _id: taskId,
-          mode: "commentsAndFiles",
-        });
+        const cf = await client.get<unknown[]>(`/get/comment/file/${taskId}`);
         const arr = (cf.obj || []) as Array<{ type?: string; _id?: string; text?: string; createBy?: string; createName?: string; createdAt?: string }>;
         realComments = arr
           .filter((item) => item.type === "comment")
