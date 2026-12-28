@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.13
+
+### Fixed
+
+- `download_file` showed an `.xlsx` (and any Office or OpenDocument file) as
+  text: their type is `application/vnd.openxmlformats-…`, which carries the
+  word "xml", and that was enough to call a file text. The bytes are looked at
+  now — a zip, a PDF, or a NUL byte in the first 8 KB is saved to
+  `/tmp/manawork-files` with its path returned, as every other binary is.
+
 ## 1.2.12
 
 ### Fixed

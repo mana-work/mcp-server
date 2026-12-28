@@ -26,6 +26,15 @@ function isTextLike(contentType: string, fileName: string): boolean {
   return /\.(txt|md|csv|json|xml|log|ya?ml|ini|sql)$/i.test(fileName);
 }
 
+// เอกสารของ Office และ OpenDocument, zip, PDF — ไบต์ ไม่ใช่ข้อความ: ชนิดของ .xlsx คือ
+// "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ซึ่งมีคำว่า xml อยู่ จึงเคยผ่านการทดสอบข้างบน
+// และออกมาเป็นข้อความ (28 ธ.ค. 2026: ตัวอักษรขยะทั้งก้อนในบทสนทนา) — จึงดูไบต์แรกด้วยเสมอ ไม่เชื่อชนิดที่ฝั่งเซิร์ฟเวอร์บอกอย่างเดียว
+function looksLikeBytes(buf: Buffer): boolean {
+  if (buf.length >= 4 && buf[0] === 0x50 && buf[1] === 0x4b && (buf[2] === 0x03 || buf[2] === 0x05 || buf[2] === 0x07)) return true; // zip: .docx .xlsx .pptx .jar …
+  if (buf.subarray(0, 5).toString("latin1") === "%PDF-") return true;
+  return buf.subarray(0, 8192).includes(0); // a NUL byte in the first 8 KB is not text
+}
+
 function guessContentType(fileName: string): string {
   if (/\.(png)$/i.test(fileName)) return "image/png";
   if (/\.(jpe?g)$/i.test(fileName)) return "image/jpeg";
@@ -95,8 +104,8 @@ export function registerFileTools(server: McpServer, client: ManaClient) {
         };
       }
 
-      // ไฟล์ text → ส่งข้อความ
-      if (isTextLike(contentType, fileName)) {
+      // ไฟล์ text → ส่งข้อความ (ไบต์ที่ดูไม่ใช่ข้อความ แม้ชนิดจะบอกว่าเป็น → เซฟเป็นไฟล์ตามขั้นล่าง)
+      if (isTextLike(contentType, fileName) && !looksLikeBytes(buf)) {
         const text = buf.toString("utf8");
         const clipped = text.length > MAX_TEXT_CHARS;
         return {

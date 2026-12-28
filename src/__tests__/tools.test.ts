@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import fs from "node:fs";
 
 type ToolHandler = (args: Record<string, unknown>) => Promise<{ content: { type: string; text: string }[] }>;
 
@@ -999,6 +1000,31 @@ describe("file tools", () => {
     const result = await server.getHandler("download_file")({ taskId: "t1", fileName: "notes.txt" });
     expect(result.content[0].type).toBe("text");
     expect(result.content[0].text).toContain("hello world");
+  });
+
+  // 28 Dec 2026: an .xlsx came out as text — its type carries "openxmlformats", and "xml" was enough to call it text
+  it("download_file - local storage: a spreadsheet (a zip under a type that carries \"xml\") is saved as a file, never shown as text", async () => {
+    client.get.mockResolvedValue({ success: true, obj: { url: "/download/gantt/t1/report.xlsx", expiresIn: 300 } });
+    const book = Buffer.concat([Buffer.from("504b0304", "hex"), Buffer.from([0x14, 0x00, 0x06, 0x00, 0x08, 0x00, 0x00, 0x00]), Buffer.from("report.xlsx"), Buffer.alloc(64, 0)]);
+    client.getRaw.mockResolvedValue(fakeRawResponse("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", book));
+
+    const result = await server.getHandler("download_file")({ taskId: "t1", fileName: "report.xlsx" });
+    expect(result.content[0].type).toBe("text");
+    const text = (result.content[0] as { text?: string }).text || "";
+    expect(text).toContain("Saved **report.xlsx**");
+    expect(text).toContain("/tmp/manawork-files/t1/report.xlsx");
+    expect(text).not.toContain("PK");
+    expect(fs.readFileSync("/tmp/manawork-files/t1/report.xlsx")).toEqual(book);
+    fs.rmSync("/tmp/manawork-files/t1", { recursive: true, force: true });
+  });
+
+  it("download_file - local storage: text whose type says xml is still shown as text", async () => {
+    client.get.mockResolvedValue({ success: true, obj: { url: "/download/gantt/t1/notes.xml", expiresIn: 300 } });
+    client.getRaw.mockResolvedValue(fakeRawResponse("application/xml; charset=utf-8", Buffer.from("<note><to>you</to></note>")));
+
+    const result = await server.getHandler("download_file")({ taskId: "t1", fileName: "notes.xml" });
+    expect(result.content[0].type).toBe("text");
+    expect((result.content[0] as { text?: string }).text).toContain("<note><to>you</to></note>");
   });
 
   it("download_file - reports failure without leaking whether the file exists", async () => {
